@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dino Baum-Hüpfer</title>
+<style>
+
+        * {
+
+            margin: 0;
+
+            padding: 0;
+
+            box-sizing: border-box;
+
+        }
+
+        body {
+
+            background-color: #f7f7f7;
+
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+
+            display: flex;
+
+            flex-direction: column;
+
+            align-items: center;
+
+            justify-content: center;
+
+            height: 100vh;
+
+            overflow: hidden;
+
+        }
+
+        h1 {
+
+            color: #333;
+
+            margin-bottom: 10px;
+
+        }
+
+        p {
+
+            color: #666;
+
+            margin-bottom: 20px;
+
+        }
+
+        #gameCanvas {
+
+            background-color: #fff;
+
+            border-bottom: 4px solid #333;
+
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+
+            max-width: 100%;
+
+        }
+
+        #gameOverScreen {
+
+            display: none;
+
+            position: absolute;
+
+            text-align: center;
+
+            background: rgba(255, 255, 255, 0.9);
+
+            padding: 20px;
+
+            border-radius: 8px;
+
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+
+        }
+
+        #gameOverScreen h2 {
+
+            color: #d9534f;
+
+            margin-bottom: 10px;
+
+        }
+
+        #restartBtn {
+
+            background-color: #5cb85c;
+
+            color: white;
+
+            border: none;
+
+            padding: 10px 20px;
+
+            font-size: 16px;
+
+            cursor: pointer;
+
+            border-radius: 4px;
+
+            margin-top: 10px;
+
+        }
+
+        #restartBtn:hover {
+
+            background-color: #4cae4c;
+
+        }
+</style>
+</head>
+<body>
+ 
+    <h1>Dino Baum-Hüpfer</h1>
+<p>Drücke die <strong>Leertaste</strong> oder klicke/tippe, um zu springen!</p>
+ 
+    <div style="position: relative;">
+<canvas id="gameCanvas" width="800" height="300"></canvas>
+<div id="gameOverScreen">
+<h2>Game Over!</h2>
+<p>Du bist gegen einen Baum gestossen.</p>
+<p>Dein Score: <span id="finalScore">0</span></p>
+<button id="restartBtn" onclick="resetGame()">Nochmal spielen</button>
+</div>
+</div>
+ 
+    <script>
+
+        const canvas = document.getElementById("gameCanvas");
+
+        const ctx = canvas.getContext("2d");
+
+        const gameOverScreen = document.getElementById("gameOverScreen");
+
+        const finalScoreTxt = document.getElementById("finalScore");
+ 
+        // Spielvariablen
+
+        let gameActive = true;
+
+        let score = 0;
+
+        let gameSpeed = 6;
+ 
+        // Dino Eigenschaften
+
+        const dino = {
+
+            x: 50,
+
+            y: 200,
+
+            width: 40,
+
+            height: 50,
+
+            gravity: 0.6,
+
+            velocity: 0,
+
+            jumpStrength: -12,
+
+            isJumping: false,
+
+            draw() {
+
+                // Körper (Grün)
+
+                ctx.fillStyle = "#4CAF50";
+
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+
+                // Auge
+
+                ctx.fillStyle = "#000";
+
+                ctx.fillRect(this.x + 25, this.y + 10, 5, 5);
+
+                // Kleines Maul-Detail
+
+                ctx.fillStyle = "#333";
+
+                ctx.fillRect(this.x + 20, this.y + 25, 20, 4);
+
+            }
+
+        };
+ 
+        // Baum Typen (gross, mittel, klein)
+
+        const treeTypes = [
+
+            { width: 25, height: 70, type: "gross" },
+
+            { width: 20, height: 50, type: "mittel" },
+
+            { width: 15, height: 30, type: "klein" }
+
+        ];
+ 
+        let obstacles = [];
+
+        let spawnTimer = 0;
+ 
+        // Hindernis (Baum) Klasse
+
+        class Obstacle {
+
+            constructor(x, config) {
+
+                this.x = x;
+
+                this.width = config.width;
+
+                this.height = config.height;
+
+                this.y = 250 - this.height; // Richtet den Baum auf dem Boden aus
+
+            }
+
+            draw() {
+
+                // Stamm
+
+                ctx.fillStyle = "#7A5230";
+
+                ctx.fillRect(this.x + (this.width / 3), this.y + (this.height / 2), this.width / 3, this.height / 2);
+
+                // Blätter (Krone)
+
+                ctx.fillStyle = "#2E7D32";
+
+                ctx.beginPath();
+
+                ctx.arc(this.x + (this.width / 2), this.y + (this.height / 3), this.width, 0, Math.PI * 2);
+
+                ctx.fill();
+
+            }
+
+            update() {
+
+                this.x -= gameSpeed;
+
+            }
+
+        }
+ 
+        // Steuerung
+
+        function jump() {
+
+            if (!dino.isJumping && gameActive) {
+
+                dino.velocity = dino.jumpStrength;
+
+                dino.isJumping = true;
+
+            }
+
+        }
+ 
+        window.addEventListener("keydown", (e) => {
+
+            if (e.code === "Space") {
+
+                jump();
+
+            }
+
+        });
+ 
+        canvas.addEventListener("touchstart", () => {
+
+            jump();
+
+        });
+
+        canvas.addEventListener("mousedown", () => {
+
+            jump();
+
+        });
+ 
+        // Kollisionsprüfung (AABB)
+
+        function checkCollision(rect1, rect2) {
+
+            return rect1.x < rect2.x + rect2.width &&
+
+                   rect1.x + rect1.width > rect2.x &&
+
+                   rect1.y < rect2.y + rect2.height &&
+
+                   rect1.y + rect1.height > rect2.y;
+
+        }
+ 
+        // Haupt-Spielschleife
+
+        function update() {
+
+            if (!gameActive) return;
+ 
+            // Hintergrund löschen
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+ 
+            // Boden zeichnen
+
+            ctx.fillStyle = "#333";
+
+            ctx.fillRect(0, 250, canvas.width, 4);
+ 
+            // Dino Physik
+
+            dino.velocity += dino.gravity;
+
+            dino.y += dino.velocity;
+ 
+            // Dino auf dem Boden halten
+
+            if (dino.y > 200) {
+
+                dino.y = 200;
+
+                dino.velocity = 0;
+
+                dino.isJumping = false;
+
+            }
+ 
+            dino.draw();
+ 
+            // Bäume spawnen (Zufälliger Abstand)
+
+            spawnTimer++;
+
+            if (spawnTimer > Math.random() * 50 + 70) {
+
+                const randomType = treeTypes[Math.floor(Math.random() * treeTypes.length)];
+
+                obstacles.push(new Obstacle(canvas.width, randomType));
+
+                spawnTimer = 0;
+
+            }
+ 
+            // Bäume updaten und zeichnen
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+
+                obstacles[i].update();
+
+                obstacles[i].draw();
+ 
+                // Prüfen ob Dino den Baum berührt
+
+                if (checkCollision(dino, obstacles[i])) {
+
+                    endGame();
+
+                }
+ 
+                // Aus dem Bildschirm gelaufene Bäume entfernen & Score erhöhen
+
+                if (obstacles[i].x + obstacles[i].width < 0) {
+
+                    obstacles.splice(i, 1);
+
+                    score++;
+
+                    // Spiel wird mit der Zeit minimal schneller
+
+                    if (score % 5 === 0) {
+
+                        gameSpeed += 0.5;
+
+                    }
+
+                }
+
+            }
+ 
+            // Score anzeigen
+
+            ctx.fillStyle = "#333";
+
+            ctx.font = "20px sans-serif";
+
+            ctx.fillText("Score: " + score, 20, 30);
+ 
+            requestAnimationFrame(update);
+
+        }
+ 
+        function endGame() {
+
+            gameActive = false;
+
+            finalScoreTxt.innerText = score;
+
+            gameOverScreen.style.display = "block";
+
+            gameOverScreen.style.left = (canvas.width / 2 - gameOverScreen.offsetWidth / 2) + "px";
+
+            gameOverScreen.style.top = (canvas.height / 2 - gameOverScreen.offsetHeight / 2) + "px";
+
+        }
+ 
+        function resetGame() {
+
+            obstacles = [];
+
+            score = 0;
+
+            gameSpeed = 6;
+
+            spawnTimer = 0;
+
+            dino.y = 200;
+
+            dino.velocity = 0;
+
+            dino.isJumping = false;
+
+            gameOverScreen.style.display = "none";
+
+            gameActive = true;
+
+            update();
+
+        }
+ 
+        // Spiel starten
+
+        update();
+</script>
+</body>
+</html>
+
+ 
